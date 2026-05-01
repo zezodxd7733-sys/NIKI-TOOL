@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import re
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+try:
+    import openpyxl
+except ImportError:
+    print("[!] Error: 'openpyxl' module not found. Please install it using: pip install openpyxl")
+    openpyxl = None
+
+def extract_from_cell_value(value):
+    """استخراج الأرقام من قيمة الخلية مهما كان نوعها"""
+    if value is None:
+        return []
+    # تحويل القيمة لنص والبحث عن أي تسلسل أرقام بطول 7-15
+    # هذا يضمن استخراج الأرقام حتى لو كانت مدمجة مع نصوص أخرى
+    found = re.findall(r'\d{7,15}', str(value))
+    return found
+
+def process_sheet(sheet_name, file_path):
+    """معالجة ورقة عمل كاملة واستخراج الأرقام منها"""
+    extracted = []
+    try:
+        # فتح الملف في وضع القراءة فقط لكل خيط لضمان استقرار البيانات
+        wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
+        sheet = wb[sheet_name]
+        for row in sheet.iter_rows(values_only=True):
+            for cell in row:
+                if cell:
+                    extracted.extend(extract_from_cell_value(cell))
+        wb.close()
+    except Exception as e:
+        print(f"[!] Error processing sheet {sheet_name}: {e}")
+    return extracted
+
+def extract_nums_ultra_fast(file_path):
+    if openpyxl is None:
+        return []
+    if not os.path.exists(file_path):
+        print(f"[!] Error: File '{file_path}' not found.")
+        return []
+    
+    all_numbers = []
+    try:
+        print("[*] Analyzing Excel structure...")
+        # الحصول على أسماء كل أوراق العمل أولاً
+        temp_wb = openpyxl.load_workbook(file_path, read_only=True)
+        sheet_names = temp_wb.sheetnames
+        temp_wb.close()
+        
+        print(f"[*] Found {len(sheet_names)} sheets. Starting ultra-fast extraction...")
+        
+        # استخدام ThreadPoolExecutor لمعالجة أوراق العمل بالتوازي
+        with ThreadPoolExecutor() as executor:
+            futures = {executor.submit(process_sheet, name, file_path): name for name in sheet_names}
+            for future in as_completed(futures):
+                sheet_res = future.result()
+                all_numbers.extend(sheet_res)
+                print(f"[+] Finished sheet: {futures[future]} (Found {len(sheet_res)} numbers)")
+        
+        return all_numbers
+    except Exception as e:
+        print(f"[!] Critical Error: {e}")
+        return []
+
+def banner():
+    line = "\033[1;97m" + "━"*48
+    print(f"{line}\n\033[1;92m[+] NIKI-TOOLS: ULTRA-FAST EXCEL SCANNER v3.0\n\033[1;93m[+] Mode   : Deep Scan (All Sheets & All Cells)\n{line}")
+
+if __name__ == "__main__":
+    banner()
+    inp = input("[>] Enter xlsx Path: ").strip()
+    if not inp:
+        print("[!] Input path cannot be empty.")
+        sys.exit(1)
+        
+    out = input("[>] Enter txt Path (Default: extracted.txt): ").strip()
+    if not out:
+        out = "extracted_numbers.txt"
+        
+    numbers = extract_nums_ultra_fast(inp)
+    
+    if numbers:
+        try:
+            # استخدام set هنا فقط إذا كنت تريد إزالة التكرارات النهائية، 
+            # لكن بناءً على طلبك "جميع الأرقام"، سنبقيها كما هي.
+            with open(out, "w", encoding='utf-8') as f:
+                for num in numbers:
+                    f.write(num + "\n")
+            
+            print("\033[1;97m" + "━"*48)
+            print(f"\033[1;92m[√] SUCCESS! Extracted {len(numbers)} Numbers Total.")
+            print(f"[+] Results saved to: {os.path.abspath(out)}")
+        except Exception as e:
+            print(f"\033[1;31m[!] Error writing output: {e}")
+    else:
+        print("\033[1;31m[!] No numbers found! Check if the Excel file contains valid data.")
